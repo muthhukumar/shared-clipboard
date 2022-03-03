@@ -15,7 +15,7 @@ import { RiSearchLine } from 'react-icons/ri'
 
 import { authenticator } from '~/utils/auth.server'
 import { prisma } from '~/utils/prisma.server'
-import { ClipboardContent, Wrapper } from '~/components'
+import { ClipboardContent, NoItems, Wrapper } from '~/components'
 
 export const loader: LoaderFunction = async ({ request }) => {
   const user = (await authenticator.isAuthenticated(request, {
@@ -91,6 +91,7 @@ export default function ClipbaordContent() {
               )
             })}
           </div>
+          {contents.length === 0 && <NoItems title="No copied items found!!!" />}
         </div>
       </Wrapper>
       <Outlet />

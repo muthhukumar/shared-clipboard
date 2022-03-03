@@ -167,7 +167,7 @@ export default function ClipboardContentNew() {
                 colorScheme="blue"
                 mr={3}
                 isLoading={submitting}
-                loadingText={'Submitting'}
+                loadingText={'Creating'}
                 type="submit"
               >
                 Create
