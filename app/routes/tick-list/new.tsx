@@ -8,6 +8,7 @@ import {
   useTransition,
   Form,
   MetaFunction,
+  useLoaderData,
 } from 'remix'
 import {
   Button,
@@ -23,13 +24,15 @@ import {
   FormLabel,
   Input,
   FormErrorMessage,
-  Select,
+  Select as CSelect,
 } from '@chakra-ui/react'
 import { z } from 'zod'
-import { User } from '@prisma/client'
+import { Label, Priority, User } from '@prisma/client'
 import { formatFieldErrorsNew } from '~/utils'
 import { authenticator } from '~/utils/auth.server'
 import { prisma } from '~/utils/prisma.server'
+import Select from 'react-select'
+
 import moment from 'moment'
 
 const TickListSchema = z.object({
@@ -37,6 +40,8 @@ const TickListSchema = z.object({
   description: z.string().max(150).optional(),
   completed: z.boolean().optional(),
   dueDate: z.date().optional(),
+  labels: z.array(z.number()).optional(),
+  priority: z.nativeEnum(Priority).optional(),
 })
 
 type ActionDataType = {
@@ -56,6 +61,29 @@ export const meta: MetaFunction = () => {
   }
 }
 
+const composeLabels = (labels: unknown) => {
+  if (!Array.isArray(labels)) {
+    return []
+  }
+
+  return labels.filter((label) => label).map((label) => +label)
+}
+
+export const composePriority = (priority: Priority) => {
+  const priorities = {
+    [Priority.HIGH]: Priority.HIGH,
+    [Priority.LOW]: Priority.LOW,
+    [Priority.MEDIUM]: Priority.MEDIUM,
+    [Priority.NORMAL]: Priority.NORMAL,
+  }
+
+  if (!priorities[priority]) {
+    return Priority.NORMAL
+  }
+
+  return priorities[priority]
+}
+
 export const action: ActionFunction = async ({ request }) => {
   const user = (await authenticator.isAuthenticated(request, {
     failureRedirect: '/login',
@@ -70,6 +98,8 @@ export const action: ActionFunction = async ({ request }) => {
       description: { isInvalid: true, message: '' },
       completed: { isInvalid: true, message: '' },
       dueDate: { isInvalid: true, message: '' },
+      labels: { isInvalid: true, message: '' },
+      priority: { isInvalid: true, message: '' },
     },
   }
 
@@ -78,6 +108,8 @@ export const action: ActionFunction = async ({ request }) => {
     description: String(formData.get('description')),
     completed: formData.get('completed') === 'true' ? true : false,
     dueDate: formData.get('dueDate') ? new Date(String(formData.get('dueDate'))) : undefined,
+    labels: composeLabels(formData.getAll('labels')),
+    priority: composePriority(String(formData.get('priority')) as Priority),
   }
 
   const todoValidationResult = TickListSchema.safeParse(tickListData)
@@ -98,12 +130,32 @@ export const action: ActionFunction = async ({ request }) => {
     dueDate: todoValidationResult.data.dueDate
       ? moment(todoValidationResult.data.dueDate.toLocaleDateString()).format('YYYY-MM-DD')
       : moment().format('YYYY-MM-DD'),
+    priority: todoValidationResult.data.priority,
   }
 
   try {
-    await prisma.tickList.create({
-      data: { ...payload, userEmail: user.email },
-    })
+    const labels = todoValidationResult.data.labels?.map((label) => ({ labelId: label })) ?? []
+
+    if (labels.length > 0) {
+      await prisma.tickList.create({
+        data: {
+          ...payload,
+          userEmail: user.email,
+          // labels: {
+          //   createMany: {
+          //     data: todoValidationResult.data.labels?.map((label) => ({ labelId: label })) ?? [],
+          //   },
+          // },
+        },
+      })
+    } else {
+      await prisma.tickList.create({
+        data: {
+          ...payload,
+          userEmail: user.email,
+        },
+      })
+    }
 
     return redirect(`/tick-list`)
   } catch {
@@ -112,9 +164,16 @@ export const action: ActionFunction = async ({ request }) => {
 }
 
 export const loader: LoaderFunction = async ({ request }) => {
-  return authenticator.isAuthenticated(request, {
+  const user = (await authenticator.isAuthenticated(request, {
     failureRedirect: '/login',
+  })) as User
+
+  const labels = await prisma.label.findMany({
+    where: {
+      userEmail: user.email,
+    },
   })
+  return labels
 }
 
 export default function TickListNew() {
@@ -129,6 +188,8 @@ export default function TickListNew() {
   const submitting = transition.state === 'submitting'
 
   const actionData = useActionData<ActionDataType>()
+
+  const labels = useLoaderData<Array<Label>>()
 
   return (
     <>
@@ -162,9 +223,25 @@ export default function TickListNew() {
                 />
                 <FormErrorMessage>{actionData?.errors.description.message}</FormErrorMessage>
               </FormControl>
+
+              <FormControl mt={4} isInvalid={actionData?.errors.labels.isInvalid}>
+                <FormLabel htmlFor="labels">Labels</FormLabel>
+
+                <Select
+                  isMulti
+                  name="labels"
+                  options={labels.map((label) => {
+                    return {
+                      label: label.label,
+                      value: label.id,
+                    }
+                  })}
+                />
+              </FormControl>
+
               <FormControl mt={4} isInvalid={actionData?.errors.completed.isInvalid}>
                 <FormLabel>Completed</FormLabel>
-                <Select
+                <CSelect
                   name="completed"
                   placeholder="Select option"
                   defaultValue="false"
@@ -172,7 +249,23 @@ export default function TickListNew() {
                 >
                   <option value="true">True</option>
                   <option value="false">False</option>
-                </Select>
+                </CSelect>
+                <FormErrorMessage>{actionData?.errors.completed.message}</FormErrorMessage>
+              </FormControl>
+
+              <FormControl mt={4} isInvalid={actionData?.errors.priority.isInvalid}>
+                <FormLabel>Priority</FormLabel>
+                <CSelect
+                  name="priority"
+                  placeholder="Select priority"
+                  defaultValue={Priority.NORMAL}
+                  isInvalid={actionData?.errors.priority.isInvalid}
+                >
+                  <option value={Priority.LOW}>Low</option>
+                  <option value={Priority.NORMAL}>Normal</option>
+                  <option value={Priority.MEDIUM}>Medium</option>
+                  <option value={Priority.HIGH}>High</option>
+                </CSelect>
                 <FormErrorMessage>{actionData?.errors.completed.message}</FormErrorMessage>
               </FormControl>
 
